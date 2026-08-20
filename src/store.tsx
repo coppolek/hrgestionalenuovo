@@ -152,7 +152,7 @@ interface AppApi extends AppState {
   resetDemo: () => void;
 }
 
-const LS_KEY = 'prime-crm-mvp-v3';
+const LS_KEY = 'prime-crm-mvp-v4';
 const Ctx = createContext<AppApi | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -161,7 +161,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { db: DB; session: string | null };
-        if (parsed.db && parsed.db.version === 3) return parsed.db;
+        const d = parsed.db;
+        if (d && d.version === 3 && Array.isArray(d.customers) && Array.isArray(d.worksites) && Array.isArray(d.quotes) && Array.isArray(d.contracts)) return d;
       }
     } catch { /* dati demo */ }
     return buildDemoDB();

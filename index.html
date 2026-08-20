@@ -8,9 +8,92 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      html, body { margin: 0; min-height: 100%; background: #eef3f3; color: #14303a; font-family: Manrope, ui-sans-serif, system-ui, sans-serif; }
+      #pc-boot { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+      #pc-boot .pc-card { text-align: center; padding: 32px; max-width: 420px; }
+      #pc-boot .pc-mark { width: 54px; height: 54px; margin: 0 auto 18px; border-radius: 14px; background: #bfe84e; display: flex; align-items: center; justify-content: center; animation: pc-pulse 1.6s ease-in-out infinite; }
+      #pc-boot h1 { font-family: "Bricolage Grotesque", Manrope, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+      #pc-boot h1 span { color: #0f8a7e; }
+      #pc-boot p { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #64797f; }
+      #pc-boot .pc-err { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #fae7e8; color: #d2525c; font-size: 12px; font-weight: 700; display: none; word-break: break-word; text-align: left; }
+      @keyframes pc-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="pc-boot">
+        <div class="pc-card">
+          <div class="pc-mark">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0b333c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.7S5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.7 12 2.7z" /><path d="M9.3 14.8a2.8 2.8 0 0 0 2 2.7" />
+            </svg>
+          </div>
+          <h1>PRIME <span>CLEANING</span> CRM</h1>
+          <p id="pc-status">Avvio dell'applicazione…</p>
+          <div class="pc-err" id="pc-err"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /* ---- diagnostica: nessun errore deve lasciare la pagina bianca ---- */
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) return; /* gestito dal watchdog */
+        var el = document.getElementById('pc-err');
+        var st = document.getElementById('pc-status');
+        if (el) {
+          el.style.display = 'block';
+          el.textContent = 'Errore runtime: ' + (e.message || 'sconosciuto');
+          if (st) st.textContent = 'L\u2019applicazione ha incontrato un problema. Ricarica la pagina.';
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var el = document.getElementById('pc-err');
+        if (el) { el.style.display = 'block'; el.textContent = 'Errore: ' + String(e.reason); }
+      });
+
+      /* ---- watchdog: se il bundle non parte (es. anteprima servita su un
+              sotto-percorso), ricarica gli asset con percorsi relativi ---- */
+      (function () {
+        var attempts = 0;
+        var timer = setInterval(function () {
+          attempts++;
+          var boot = document.getElementById('pc-boot');
+          if (!boot) { clearInterval(timer); return; }            /* app montata */
+          if (attempts < 5) return;                               /* attendi ~5s */
+          clearInterval(timer);
+          if (window.__pcFallbackStarted) return;
+          window.__pcFallbackStarted = true;
+          var st = document.getElementById('pc-status');
+          var err = document.getElementById('pc-err');
+          try {
+            if (st) st.textContent = 'Ripristino del caricamento in corso…';
+            var html = document.documentElement.outerHTML;
+            var js = (html.match(/<script[^>]+src="([^"]+\.js)"/) || [])[1];
+            var css = (html.match(/<link[^>]+href="([^"]+\.css)"/) || [])[1];
+            var dir = document.baseURI.replace(/[^/]*$/, '');
+            var rel = function (u) { return new URL(u.replace(/^\/+/, ''), dir).href; };
+            if (css) {
+              var link = document.createElement('link');
+              link.rel = 'stylesheet';
+              link.href = rel(css);
+              document.head.appendChild(link);
+            }
+            if (!js) throw new Error('bundle JavaScript non individuato nel documento');
+            import(rel(js)).catch(function (e2) {
+              if (err) { err.style.display = 'block'; err.textContent = 'Avvio non riuscito: ' + (e2 && e2.message ? e2.message : e2); }
+              if (st) st.textContent = 'Riprova a ricaricare la pagina.';
+            });
+          } catch (e) {
+            if (err) { err.style.display = 'block'; err.textContent = 'Avvio non riuscito: ' + e.message; }
+            if (st) st.textContent = 'Riprova a ricaricare la pagina.';
+          }
+        }, 1000);
+      })();
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

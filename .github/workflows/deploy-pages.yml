@@ -1,0 +1,54 @@
+# Prime Cleaning CRM — build e pubblicazione automatica su GitHub Pages.
+# Nel repository: Settings → Pages → Source: "GitHub Actions".
+name: Deploy Prime Cleaning CRM
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Dipendenze
+        run: npm ci || npm install
+
+      # --base=./ genera riferimenti relativi: indispensabile perché
+      # GitHub Pages pubblica il sito su un sotto-percorso (/nome-repo/).
+      - name: Build produzione
+        run: npm run build -- --base=./
+
+      - name: Upload artifact Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Pubblica
+        id: deployment
+        uses: actions/deploy-pages@v4

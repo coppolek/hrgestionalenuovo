@@ -11,12 +11,12 @@
     <style>
       html, body { margin: 0; min-height: 100%; background: #eef3f3; color: #14303a; font-family: Manrope, ui-sans-serif, system-ui, sans-serif; }
       #pc-boot { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
-      #pc-boot .pc-card { text-align: center; padding: 32px; max-width: 440px; }
+      #pc-boot .pc-card { text-align: center; padding: 32px; max-width: 460px; }
       #pc-boot .pc-mark { width: 54px; height: 54px; margin: 0 auto 18px; border-radius: 14px; background: #bfe84e; display: flex; align-items: center; justify-content: center; animation: pc-pulse 1.6s ease-in-out infinite; }
       #pc-boot h1 { font-family: "Bricolage Grotesque", Manrope, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
       #pc-boot h1 span { color: #0f8a7e; }
       #pc-boot p { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #64797f; }
-      #pc-boot .pc-err { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #fae7e8; color: #d2525c; font-size: 12px; font-weight: 700; display: none; word-break: break-word; text-align: left; }
+      #pc-boot .pc-err { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #fae7e8; color: #b03a44; font-size: 12px; font-weight: 700; display: none; word-break: break-word; text-align: left; line-height: 1.5; }
       @keyframes pc-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
     </style>
   </head>
@@ -37,8 +37,9 @@
     </div>
 
     <script>
-      /* Nessun errore deve mai lasciare la pagina bianca */
+      /* Diagnosi globale: nessun errore deve mai lasciare la pagina bianca */
       window.addEventListener('error', function (e) {
+        if (window.__PC_APP_READY__) return;
         var el = document.getElementById('pc-err');
         var st = document.getElementById('pc-status');
         if (el && el.style.display !== 'block') {
@@ -48,56 +49,94 @@
         }
       }, true);
       window.addEventListener('unhandledrejection', function (e) {
+        if (window.__PC_APP_READY__) return;
         var el = document.getElementById('pc-err');
         if (el && el.style.display !== 'block') { el.style.display = 'block'; el.textContent = 'Errore: ' + String(e.reason); }
       });
     </script>
 
-    <script type="module" src="/src/main.tsx"></script>
-
     <script>
       /*
         Watchdog di avvio — rende l'app indipendente dal percorso di pubblicazione.
-        Se il bundle non parte (es. sito pubblicato su GitHub Pages o su una sottocartella,
-        dove i riferimenti assoluti "/assets/…" non vengono risolti), dopo 2,5 s il watchdog
-        rilegge i percorsi dei file direttamente dal documento e li ricarica con percorsi
-        RELATIVI alla pagina corrente, che funzionano con qualsiasi URL di hosting.
+        GitHub Pages (e molti hosting) pubblicano il sito su un sotto-percorso
+        (es. https://utente.github.io/nome-repo/): i riferimenti assoluti "/assets/…"
+        prodotti dalla build non verrebbero risolti. Dopo 2,5 s il watchdog ricostruisce
+        gli URL dei file a partire dalla posizione reale della pagina e prova più basi
+        in sequenza, finché il bundle non si avvia.
       */
       (function () {
         function showStatus(msg) { var el = document.getElementById('pc-status'); if (el) el.textContent = msg; }
         function showErr(msg) { var el = document.getElementById('pc-err'); if (el) { el.style.display = 'block'; el.textContent = msg; } }
 
+        /* directory base della pagina (gestisce con e senza slash finale) */
+        function pageDirs() {
+          var href = location.href.split('#')[0].split('?')[0];
+          var dirs = [];
+          var withSlash = href.charAt(href.length - 1) === '/' ? href : href + '/';
+          dirs.push(withSlash);
+          var noTrail = href.charAt(href.length - 1) !== '/' ? href : href.slice(0, -1);
+          var seg = noTrail.substring(noTrail.lastIndexOf('/') + 1);
+          if (seg) dirs.push(noTrail.substring(0, noTrail.lastIndexOf('/') + 1) + seg + '/');
+          var parent = noTrail.substring(0, noTrail.lastIndexOf('/') + 1);
+          if (parent && dirs.indexOf(parent) === -1) dirs.push(parent);
+          return dirs;
+        }
+
         setTimeout(function () {
           if (window.__PC_APP_READY__) return; /* app già avviata regolarmente */
 
-          var script = document.querySelector('script[type="module"][src*="/assets/"]');
-          var css = document.querySelector('link[rel="stylesheet"][href*="/assets/"]');
+          var script = document.querySelector('script[type="module"][src*="assets/"], script[type="module"][src*="/assets/"]');
+          var css = document.querySelector('link[rel="stylesheet"][href*="assets/"], link[rel="stylesheet"][href*="/assets/"]');
 
+          /* Caso: pagina servita senza build (codice sorgente grezzo) */
           if (!script) {
-            showErr('Bundle applicativo non trovato nel documento.');
-            showStatus('Errore di avvio. Ricarica la pagina (Ctrl+R).');
+            var devEntry = document.querySelector('script[src*="/src/"]');
+            if (devEntry) {
+              showStatus('Questa pagina mostra il codice sorgente, non la versione compilata.');
+              showErr('Per vedere l\u2019applicazione pubblicata occorre distribuire il contenuto della cartella dist/ (comando: npm run build -- --base=./). Con GitHub Pages usa il workflow già presente in .github/workflows/deploy-pages.yml — vedi README.md.');
+            } else {
+              showStatus('Errore di avvio.');
+              showErr('Bundle applicativo non trovato nel documento. Ricarica la pagina (Ctrl+R).');
+            }
             return;
           }
 
-          showStatus('Pubblicazione su percorso personalizzato rilevata: recupero dell\u2019applicazione…');
+          showStatus('Percorso di pubblicazione personalizzato rilevato: recupero dell\u2019applicazione…');
+          var jsName = script.getAttribute('src').replace(/^\.?\//, '').replace(/^assets\//, 'assets/');
+          var cssName = css ? css.getAttribute('href').replace(/^\.?\//, '').replace(/^assets\//, 'assets/') : null;
+          var dirs = pageDirs();
 
-          /* stile relativo */
-          if (css && !document.querySelector('link[data-pc-rel="1"]')) {
-            var l = document.createElement('link');
-            l.rel = 'stylesheet';
-            l.setAttribute('data-pc-rel', '1');
-            l.href = '.' + css.getAttribute('href'); /* "./assets/index-xxx.css" */
-            document.head.appendChild(l);
+          /* prova gli stili in parallelo su tutte le basi (vince il primo che carica) */
+          if (cssName) {
+            dirs.forEach(function (d) {
+              var l = document.createElement('link');
+              l.rel = 'stylesheet';
+              l.setAttribute('data-pc-fix', '1');
+              l.href = d + cssName;
+              document.head.appendChild(l);
+            });
           }
 
-          /* bundle relativo */
-          var relJs = '.' + script.getAttribute('src'); /* "./assets/index-xxx.js" */
-          import(relJs).catch(function (e) {
-            showErr('Impossibile caricare il bundle relativo "' + relJs + '": ' + (e && e.message ? e.message : e));
-            showStatus('Errore di avvio. Ricarica la pagina (Ctrl+R).');
-          });
+          /* bundle: prova le basi in sequenza finché una non risponde */
+          function tryBase(i) {
+            if (window.__PC_APP_READY__) return;
+            if (i >= dirs.length) {
+              showStatus('Errore di avvio.');
+              showErr('Impossibile caricare il file "' + jsName + '" da nessuna delle basi: ' + dirs.join(', ') + '. Verifica che il contenuto di dist/ sia stato pubblicato correttamente (vedi README.md).');
+              return;
+            }
+            var s = document.createElement('script');
+            s.type = 'module';
+            s.setAttribute('data-pc-fix', '1');
+            s.src = dirs[i] + jsName;
+            s.onerror = function () { tryBase(i + 1); };
+            document.head.appendChild(s);
+          }
+          tryBase(0);
         }, 2500);
       })();
     </script>
+
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -11,7 +11,7 @@
     <style>
       html, body { margin: 0; min-height: 100%; background: #eef3f3; color: #14303a; font-family: Manrope, ui-sans-serif, system-ui, sans-serif; }
       #pc-boot { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
-      #pc-boot .pc-card { text-align: center; padding: 32px; max-width: 420px; }
+      #pc-boot .pc-card { text-align: center; padding: 32px; max-width: 440px; }
       #pc-boot .pc-mark { width: 54px; height: 54px; margin: 0 auto 18px; border-radius: 14px; background: #bfe84e; display: flex; align-items: center; justify-content: center; animation: pc-pulse 1.6s ease-in-out infinite; }
       #pc-boot h1 { font-family: "Bricolage Grotesque", Manrope, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
       #pc-boot h1 span { color: #0f8a7e; }
@@ -37,63 +37,67 @@
     </div>
 
     <script>
-      /* ---- diagnostica: nessun errore deve lasciare la pagina bianca ---- */
+      /* Nessun errore deve mai lasciare la pagina bianca */
       window.addEventListener('error', function (e) {
-        var t = e.target;
-        if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) return; /* gestito dal watchdog */
         var el = document.getElementById('pc-err');
         var st = document.getElementById('pc-status');
-        if (el) {
+        if (el && el.style.display !== 'block') {
           el.style.display = 'block';
-          el.textContent = 'Errore runtime: ' + (e.message || 'sconosciuto');
-          if (st) st.textContent = 'L\u2019applicazione ha incontrato un problema. Ricarica la pagina.';
+          el.textContent = 'Errore: ' + (e.message || 'sconosciuto') + (e.filename ? ' — ' + e.filename : '');
+          if (st) st.textContent = 'L\u2019applicazione ha rilevato un problema. Ricarica la pagina.';
         }
       }, true);
       window.addEventListener('unhandledrejection', function (e) {
         var el = document.getElementById('pc-err');
-        if (el) { el.style.display = 'block'; el.textContent = 'Errore: ' + String(e.reason); }
+        if (el && el.style.display !== 'block') { el.style.display = 'block'; el.textContent = 'Errore: ' + String(e.reason); }
       });
-
-      /* ---- watchdog: se il bundle non parte (es. anteprima servita su un
-              sotto-percorso), ricarica gli asset con percorsi relativi ---- */
-      (function () {
-        var attempts = 0;
-        var timer = setInterval(function () {
-          attempts++;
-          var boot = document.getElementById('pc-boot');
-          if (!boot) { clearInterval(timer); return; }            /* app montata */
-          if (attempts < 5) return;                               /* attendi ~5s */
-          clearInterval(timer);
-          if (window.__pcFallbackStarted) return;
-          window.__pcFallbackStarted = true;
-          var st = document.getElementById('pc-status');
-          var err = document.getElementById('pc-err');
-          try {
-            if (st) st.textContent = 'Ripristino del caricamento in corso…';
-            var html = document.documentElement.outerHTML;
-            var js = (html.match(/<script[^>]+src="([^"]+\.js)"/) || [])[1];
-            var css = (html.match(/<link[^>]+href="([^"]+\.css)"/) || [])[1];
-            var dir = document.baseURI.replace(/[^/]*$/, '');
-            var rel = function (u) { return new URL(u.replace(/^\/+/, ''), dir).href; };
-            if (css) {
-              var link = document.createElement('link');
-              link.rel = 'stylesheet';
-              link.href = rel(css);
-              document.head.appendChild(link);
-            }
-            if (!js) throw new Error('bundle JavaScript non individuato nel documento');
-            import(rel(js)).catch(function (e2) {
-              if (err) { err.style.display = 'block'; err.textContent = 'Avvio non riuscito: ' + (e2 && e2.message ? e2.message : e2); }
-              if (st) st.textContent = 'Riprova a ricaricare la pagina.';
-            });
-          } catch (e) {
-            if (err) { err.style.display = 'block'; err.textContent = 'Avvio non riuscito: ' + e.message; }
-            if (st) st.textContent = 'Riprova a ricaricare la pagina.';
-          }
-        }, 1000);
-      })();
     </script>
 
     <script type="module" src="/src/main.tsx"></script>
+
+    <script>
+      /*
+        Watchdog di avvio — rende l'app indipendente dal percorso di pubblicazione.
+        Se il bundle non parte (es. sito pubblicato su GitHub Pages o su una sottocartella,
+        dove i riferimenti assoluti "/assets/…" non vengono risolti), dopo 2,5 s il watchdog
+        rilegge i percorsi dei file direttamente dal documento e li ricarica con percorsi
+        RELATIVI alla pagina corrente, che funzionano con qualsiasi URL di hosting.
+      */
+      (function () {
+        function showStatus(msg) { var el = document.getElementById('pc-status'); if (el) el.textContent = msg; }
+        function showErr(msg) { var el = document.getElementById('pc-err'); if (el) { el.style.display = 'block'; el.textContent = msg; } }
+
+        setTimeout(function () {
+          if (window.__PC_APP_READY__) return; /* app già avviata regolarmente */
+
+          var script = document.querySelector('script[type="module"][src*="/assets/"]');
+          var css = document.querySelector('link[rel="stylesheet"][href*="/assets/"]');
+
+          if (!script) {
+            showErr('Bundle applicativo non trovato nel documento.');
+            showStatus('Errore di avvio. Ricarica la pagina (Ctrl+R).');
+            return;
+          }
+
+          showStatus('Pubblicazione su percorso personalizzato rilevata: recupero dell\u2019applicazione…');
+
+          /* stile relativo */
+          if (css && !document.querySelector('link[data-pc-rel="1"]')) {
+            var l = document.createElement('link');
+            l.rel = 'stylesheet';
+            l.setAttribute('data-pc-rel', '1');
+            l.href = '.' + css.getAttribute('href'); /* "./assets/index-xxx.css" */
+            document.head.appendChild(l);
+          }
+
+          /* bundle relativo */
+          var relJs = '.' + script.getAttribute('src'); /* "./assets/index-xxx.js" */
+          import(relJs).catch(function (e) {
+            showErr('Impossibile caricare il bundle relativo "' + relJs + '": ' + (e && e.message ? e.message : e));
+            showStatus('Errore di avvio. Ricarica la pagina (Ctrl+R).');
+          });
+        }, 2500);
+      })();
+    </script>
   </body>
 </html>
